@@ -1,0 +1,151 @@
+name: Build Windows EXE (Python 3.13)
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+      - "V*"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish GitHub Release for current app version (e.g. V.1.0.0)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+jobs:
+  test-python313:
+    name: Automated Tests (Ubuntu Python 3.13)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install Qt6 headless runtime libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Run pytest suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: .
+        run: pytest -v
+
+  build-windows-exe:
+    name: Build Standalone Windows .exe (Python 3.13)
+    needs: test-python313
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies and PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest "pyinstaller>=6.11.0,<7.0.0"
+
+      - name: Run Windows Python 3.13 test suite
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONPATH: "."
+        run: pytest -v
+
+      - name: Read application version
+        id: meta
+        shell: pwsh
+        run: |
+          $version = python -c "import app; print(app.__version__)"
+          $version = $version.Trim()
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "Detected version: $version"
+
+      - name: Build SqlRag2025.exe with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --clean --noconfirm packaging/sql_rag_2025.spec
+          if (!(Test-Path "dist/SqlRag2025.exe")) {
+            throw "Expected dist/SqlRag2025.exe was not produced!"
+          }
+          $item = Get-Item "dist/SqlRag2025.exe"
+          Write-Host "Built executable: $($item.FullName) ($([math]::Round($item.Length / 1MB, 2)) MB)"
+
+      - name: Package portable Windows release ZIP and SHA256SUMS
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $outDir = "release_out"
+          $bundleDir = Join-Path $outDir "SqlRag2025-v$ver-win64"
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+
+          Copy-Item "dist/SqlRag2025.exe" "$bundleDir/SqlRag2025.exe"
+          Copy-Item "dist/SqlRag2025.exe" "$outDir/SqlRag2025-v$ver-win64.exe"
+          Copy-Item "config.example.json" "$bundleDir/config.example.json"
+          Copy-Item "README.md" "$bundleDir/README.md"
+          Copy-Item -Recurse "sql" "$bundleDir/sql"
+
+          $zipPath = "$outDir/SqlRag2025-v$ver-win64.zip"
+          Compress-Archive -Path "$bundleDir\*" -DestinationPath $zipPath -Force
+
+          $exeHash = (Get-FileHash "$outDir/SqlRag2025-v$ver-win64.exe" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  SqlRag2025-v$ver-win64.exe",
+            "$zipHash  SqlRag2025-v$ver-win64.zip"
+          ) | Set-Content -Encoding UTF8 "$outDir/SHA256SUMS.txt"
+
+          Get-Content "$outDir/SHA256SUMS.txt"
+
+      - name: Upload Windows EXE & Bundle Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SqlRag2025-v${{ steps.meta.outputs.version }}-win64
+          path: |
+            release_out/SqlRag2025-v${{ steps.meta.outputs.version }}-win64.exe
+            release_out/SqlRag2025-v${{ steps.meta.outputs.version }}-win64.zip
+            release_out/SHA256SUMS.txt
+          retention-days: 90
+
+      - name: Publish GitHub Release (on v*/V* tags or manual release dispatch)
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V') || github.event.inputs.create_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('V.{0}', steps.meta.outputs.version) }}
+          name: SqlRag2025 ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('V.{0}', steps.meta.outputs.version) }} (Windows EXE)
+          generate_release_notes: true
+          files: |
+            release_out/SqlRag2025-v${{ steps.meta.outputs.version }}-win64.exe
+            release_out/SqlRag2025-v${{ steps.meta.outputs.version }}-win64.zip
+            release_out/SHA256SUMS.txt

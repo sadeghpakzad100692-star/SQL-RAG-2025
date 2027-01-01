@@ -1,0 +1,5 @@
+# Optional local HuggingFace / Sentence-Transformers offline ML stack (Python 3.13)
+# Only required if using local Sentence-Transformers folder provider instead of Ollama/vLLM.
+sentence-transformers>=3.2.0,<5.0.0
+torch>=2.5.0,<3.0.0
+transformers>=4.45.0,<5.0.0

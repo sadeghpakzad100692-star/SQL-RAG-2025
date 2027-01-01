@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-rag-2025"
+version = "1.0.0"
+description = "100% Offline Python 3.13 Desktop SQL Server Table Vectorizer for SQL Server 2025 Native VECTOR(n) with Ollama, Ubuntu vLLM embeddinggemma-2 & Sentence-Transformers"
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "PySide6>=6.8.0,<6.11.0",
+    "pyodbc>=5.2.0,<6.0.0",
+    "numpy>=2.1.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+local-ml = [
+    "sentence-transformers>=3.2.0,<5.0.0",
+    "torch>=2.5.0,<3.0.0",
+    "transformers>=4.45.0,<5.0.0",
+]
+dev = [
+    "pytest>=8.3.0",
+]
+build = [
+    "pyinstaller>=6.11.0,<7.0.0",
+]
+
+[project.scripts]
+sql-rag-2025 = "main:main"
